@@ -88,6 +88,8 @@ No AI judges another AI. Every score comes from running tests, so the same answe
 
 You need Python 3.11 or later, [Docker](https://docs.docker.com/get-docker/), and [Ollama](https://ollama.com).
 
+By default, provenbugs uses Ollama at `http://127.0.0.1:11434`. To use another server, set `OLLAMA_HOST` (for example, `http://gpu:11434`). Your code is sent to that address for review.
+
 **Review your own changes.** This compares the current state of a repository with its `main` branch:
 
 ```bash
