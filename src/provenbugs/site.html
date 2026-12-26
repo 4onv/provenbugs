@@ -132,6 +132,7 @@ details pre { margin-top: 8px; }
     <li><span class="mark P">✓</span> bug proven</li>
     <li><span class="mark L">~</span> only located</li>
     <li><span class="mark">–</span> nothing found</li>
+    <li><span class="mark U">?</span> unreadable answer</li>
     <li><span class="mark A">!</span> false alarm</li>
   </ul>
   <div class="kinds" id="kinds"></div>
@@ -200,8 +201,8 @@ for (const change of data.changes) {
   $("changes").append(el("tr", "", el("th", "", change.model), ...cells));
 }
 
-const marks = { P: "✓", L: "~", A: "!", N: "–" };
-const words = { P: "bug proven", L: "bug only located", A: "false alarm on the twin", N: "nothing found" };
+const marks = { P: "✓", L: "~", A: "!", N: "–", U: "?" };
+const words = { P: "bug proven", L: "bug only located", A: "false alarm on the twin", N: "nothing found", U: "unreadable answer" };
 function mark(kind) {
   const node = el("span", `mark ${kind}`, marks[kind]);
   node.title = words[kind];

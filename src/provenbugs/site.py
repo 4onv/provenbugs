@@ -3,7 +3,7 @@
 import json
 from importlib.resources import files
 
-from .report import first_and_last, in_order
+from .report import first_and_last, in_order, marks
 from .score import Rate, near_bug, pairs, proven, score
 from .tasks import Task
 
@@ -73,11 +73,6 @@ def _reviewer(tasks: list[Task], name: str, records: list[dict]) -> dict:
     for task in tasks:
         if task.id not in results:
             continue
-        pair = results[task.id]
-        marks = {
-            "bad": "P" if pair.proven else "L" if pair.located else "N",
-            "good": "A" if pair.false_alarm else "N",
-        }
         shown[task.id] = {
             version: {
                 "mark": mark,
@@ -88,7 +83,7 @@ def _reviewer(tasks: list[Task], name: str, records: list[dict]) -> dict:
                     for f in reviews[task.id, version]["findings"]
                 ],
             }
-            for version, mark in marks.items()
+            for version, mark in marks(results[task.id]).items()
         }
     return {
         "name": name,
