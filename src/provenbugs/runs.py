@@ -11,6 +11,8 @@ from .sandbox import Result
 from .tasks import VERSIONS, Change, Task
 
 NO_TEST = Result("invalid", "The reviewer gave no test.")
+# Every line that `run` writes starts like this.
+START = b'{"reviewer": '
 REQUIRED_ANSWER_FIELDS = {
     "answers",
     "build",
@@ -111,6 +113,10 @@ def _repair(output: Path) -> None:
     end = data.rfind(b"\n") + 1
     if end == len(data):
         return
+    # Zero bytes can follow after a power cut. Any other text is not from us and must stay.
+    last = data[end:].rstrip(b"\0")
+    if last[: len(START)] != START[: len(last)]:
+        raise ValueError(f"{output}: the last line is not a saved answer, nothing was changed")
     # A broken earlier line is an error, and then the file must stay as it is.
     for line in data[:end].decode("utf-8").replace("\r\n", "\n").split("\n"):
         if line:

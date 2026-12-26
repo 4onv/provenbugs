@@ -376,8 +376,8 @@ def finished(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "tail",
-    [b'{"reviewer": "sil', b'{"reviewer": "\xe2\x82', b"\0\0\0"],
-    ids=["text", "inside a character", "zero bytes"],
+    [b'{"reviewer": "sil', b'{"reviewer": "\xe2\x82', b'{"rev', b"\0\0\0", b'{"rev\0\0'],
+    ids=["text", "inside a character", "a few letters", "zero bytes", "text and zero bytes"],
 )
 def test_an_incomplete_last_line_is_asked_again(finished, capsys, tail):
     first = finished.read_bytes().splitlines(keepends=True)[0]
@@ -409,6 +409,16 @@ def test_other_broken_lines_stay_an_error(tmp_path, content):
     output.write_bytes(content)
 
     assert silent_run(output) == 2
+    assert output.read_bytes() == content
+
+
+@pytest.mark.parametrize("content", [b"my shopping list", b'{"name": "demo"}', b"[]"])
+def test_a_file_without_answers_is_not_touched(tmp_path, capsys, content):
+    output = tmp_path / "notes.txt"
+    output.write_bytes(content)
+
+    assert silent_run(output) == 2
+    assert "nothing was changed" in capsys.readouterr().err
     assert output.read_bytes() == content
 
 
