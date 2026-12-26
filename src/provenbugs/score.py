@@ -65,8 +65,12 @@ class Pair:
     located: bool
     proven: bool
     false_alarm: bool
-    # One of the two answers could not be read, so silence means nothing.
-    unreadable: bool
+    bad_unreadable: bool
+    good_unreadable: bool
+
+    @property
+    def unreadable(self) -> bool:
+        return self.bad_unreadable or self.good_unreadable
 
     @property
     def solved(self) -> bool:
@@ -100,7 +104,8 @@ def pairs(tasks: list[Task], records: Iterable[dict], filtered: bool = False) ->
             located=any(near_bug(task, f) for f in bad),
             proven=any(proven(task, f) for f in bad),
             false_alarm=bool(good),
-            unreadable=any(r["error"] for r in both),
+            bad_unreadable=bool(both[0]["error"]),
+            good_unreadable=bool(both[1]["error"]),
         )
     return result
 

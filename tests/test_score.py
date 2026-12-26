@@ -41,6 +41,25 @@ def test_an_answer_that_nobody_can_read_is_not_silence():
     assert not pair.false_alarm
 
 
+def test_bug_by_bug_distinguishes_unreadable_answers_from_misses():
+    first, second, third, fourth = TASKS[:4]
+    records = [
+        record(first, "bad", [PROOF]),
+        record(first, "good", error="truncated"),
+        record(second, "bad", error="truncated"),
+        record(second, "good", [PROOF]),
+        record(third, "bad", error="truncated"),
+        record(third, "good", error="truncated"),
+        record(fourth, "bad"),
+        record(fourth, "good"),
+    ]
+    text = report(TASKS[:4], records)
+    assert f"| {first.id} | P ? |" in text
+    assert f"| {second.id} | ? ! |" in text
+    assert f"| {third.id} | ? ? |" in text
+    assert f"| {fourth.id} | – |" in text
+
+
 def test_the_filter_drops_findings_without_a_failing_test():
     broken = finding(LINE, "invalid", "invalid")
     records = [record(TASK, version, [broken]) for version in ("bad", "good")]

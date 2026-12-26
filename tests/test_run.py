@@ -267,7 +267,8 @@ def test_from_review_to_report(ollama, tmp_path, capsys):
     assert cli.main([*common, "report", str(output)]) == 0
     text = capsys.readouterr().out
     assert "| 01-last-page | P |" in text
-    assert "| 02-retry | – ! |" in text
+    # The model stops at "I think that" for the bug and flags the correct twin.
+    assert "| 02-retry | ? ! |" in text
     assert "without and with the filter: pretend 1 → 1." in text
     assert "| pretend | 0123456789ab |" in text
 
@@ -350,6 +351,22 @@ def test_parts_share_the_work(tmp_path, capsys):
     assert len(read(files)) == 14
     with pytest.raises(SystemExit):
         cli.main(["--part", "4/3", "check"])
+
+
+@pytest.mark.parametrize("unreadable", ["bad", "good"])
+def test_the_page_marks_only_the_unreadable_answer(unreadable):
+    task = TASKS[0]
+    records = [
+        record(task, version, error="truncated" if version == unreadable else "")
+        for version in ("bad", "good")
+    ]
+    page = site([task], records)
+    data = json.loads(page.partition('id="data">')[2].partition("</script>")[0])
+    results = data["reviewers"][0]["results"][task.id]
+    for version in ("bad", "good"):
+        assert results[version]["mark"] == ("U" if version == unreadable else "N")
+    assert '<span class="mark U">?</span> unreadable answer' in page
+    assert 'U: "unreadable answer"' in page
 
 
 def test_an_answer_cannot_break_out_of_the_page():

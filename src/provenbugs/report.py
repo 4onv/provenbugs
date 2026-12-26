@@ -2,7 +2,7 @@
 
 import statistics
 
-from .score import Comparison, Rate, Score, compare, holm, near_bug, pairs, proven, score
+from .score import Comparison, Pair, Rate, Score, compare, holm, near_bug, pairs, proven, score
 from .tasks import Task
 
 HEAD = "| Reviewer | Solved | Bug proven | False alarms | Bug located | Unreadable |"
@@ -214,11 +214,24 @@ def _kinds(tasks: list[Task], plain: dict, models: list[str]) -> str:
     return "\n".join(lines)
 
 
+def marks(pair: Pair) -> dict[str, str]:
+    """Keep an unreadable answer distinct from a readable one with no findings."""
+    bad = "P" if pair.proven else "L" if pair.located else "N"
+    good = "A" if pair.false_alarm else "N"
+    return {
+        "bad": "U" if pair.bad_unreadable else bad,
+        "good": "U" if pair.good_unreadable else good,
+    }
+
+
 def _bugs(tasks: list[Task], plain: dict, models: list[str]) -> str:
+    symbols = {"P": "P", "L": "L", "N": "–", "U": "?"}
+    twins = {"A": " !", "N": "", "U": " ?"}
     lines = [
         "## Bug by bug",
         "",
         "P = proven with a test, L = located only, – = missed, ! = false alarm on the twin.",
+        "? = unreadable answer (first mark for the bug, second for the twin).",
         "",
         f"| Task | {' | '.join(models)} |",
         f"| --- |{' --- |' * len(models)}",
@@ -227,8 +240,11 @@ def _bugs(tasks: list[Task], plain: dict, models: list[str]) -> str:
         cells = []
         for name in models:
             pair = plain[name].get(task.id)
-            mark = "" if not pair else "P" if pair.proven else "L" if pair.located else "–"
-            cells.append(mark + (" !" if pair and pair.false_alarm else ""))
+            if not pair:
+                cells.append("")
+                continue
+            result = marks(pair)
+            cells.append(symbols[result["bad"]] + twins[result["good"]])
         lines.append(f"| {task.id} | {' | '.join(cells)} |")
     return "\n".join(lines)
 

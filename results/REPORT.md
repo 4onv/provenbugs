@@ -121,56 +121,57 @@ False alarms without and with the filter: gemma4:e4b 21 → 4, gemma4:e4b + feed
 ## Bug by bug
 
 P = proven with a test, L = located only, – = missed, ! = false alarm on the twin.
+? = unreadable answer (first mark for the bug, second for the twin).
 
 | Task | gemma4:e4b | gemma4:e4b + feedback | gemma4:e4b + steps | granite4.2:8b | granite4.2:8b + feedback | granite4.2:8b + steps | qwen2.5-coder:7b | qwen2.5-coder:7b + feedback | qwen2.5-coder:7b + steps | qwen3.5:4b | qwen3.5:4b + feedback | qwen3.5:4b + steps | qwen3.5:9b | qwen3.5:9b + feedback | qwen3.5:9b + steps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 01-last-page | L | – | – | – | – | P | – | – | – | L ! | L | P | P | P | P |
 | 02-retry | – ! | – | – ! | P ! | – | L ! | – | – | – ! | L ! | L | – ! | P ! | – | L ! |
-| 03-rate-limit | – ! | – | P ! | P | – | P ! | – | – | L ! | – ! | – ! | P ! | P ! | P | L |
-| 04-chunks | L ! | – | L | P ! | – | P | L | – | – ! | P ! | L ! | L | P ! | – ! | P ! |
-| 05-best-price | P ! | P | P ! | P | – | P ! | – | – | – ! | P ! | P | – ! | – ! | – | P ! |
+| 03-rate-limit | – ! | – | P ! | P ? | ? ? | P ! | – | – | L ! | – ! | – ! | P ! | P ! | P | L |
+| 04-chunks | L ! | – | L | P ! | – | P ? | L | – | ? ! | P ! | L ! | L ? | P ! | – ! | P ! |
+| 05-best-price | P ! | P | P ! | P ? | – ? | P ! | – | – | – ! | P ! | P | – ! | – ! | – | P ! |
 | 06-merge-bookings | – | – | – | P ! | – | P | – | – | – ! | L ! | L | – | L | – | P |
 | 07-average-rating | P | – | P | L ! | – | P ! | L | – | – | L ! | L | L | P | P | P |
-| 08-newest-version | – | – | – | – ! | – | – | – | – | L ! | L ! | – ! | – | – ! | – | – ! |
+| 08-newest-version | – | – | – | – ! | – | ? ? | – | – | L ! | L ! | – ! | – | – ! | – | ? ! |
 | 09-roles | – | – | – | P | – | P | – | – | P ! | – ! | – ! | – | – | – | P |
-| 10-user-files | – | – | – | L ! | – | L | – | – | – ! | L ! | – | – | L | – | – |
+| 10-user-files | – | – | – | L ! | – | L ? | – | – | – ! | L ! | – | – | L | – | – |
 | 11-sort-customers | L ! | – | L ! | L ! | – | L | L | – | L ! | L ! | L | L ! | L ! | – | L ! |
 | 12-signed-link | L ! | L | L | L ! | – | L ! | – | – | – ! | L ! | L ! | – ! | L ! | – | L ! |
-| 13-save-settings | – | – | – ! | L | – | L | – | – | L ! | L ! | – | L ! | – ! | – | L ! |
+| 13-save-settings | – | – | – ! | L ? | – | L ? | – | – | L ! | L ! | – | L ! | – ! | – | L ! |
 | 14-import-rows | L | – | L ! | L ! | – | L ! | – | – | P ! | L ! | – | L | L | P | L |
-| 15-transfer | P | P | L | L ! | – | – ! | L | – | L ! | – ! | – | L ! | L ! | L | P |
+| 15-transfer | P | P | L | L ! | – | – ! | L | – | L ! | – ! | – | L ! | L ! | L | P ? |
 | 16-zero-limit | – | – | – | – | – | P | – | – | L ! | L | L | L | L | – | L ! |
 | 17-rate-cache | L ! | L | L ! | P | – | P | – | – | – ! | L | – | L | L | – | L |
 | 18-expired-sessions | L ! | L | L ! | L ! | – | P ! | L ! | – | L ! | P ! | P | L ! | L ! | L | L ! |
 | 19-reserve-stock | L | L | – | – | – | L | – | – | – | – | – | L | L | – | L |
-| 20-undo | L ! | P | L ! | – ! | – | – | – | – | – ! | L ! | – ! | – | P | P | P ! |
-| 21-next-payment | L ! | – | L ! | L | – | P | – ! | – | – | L ! | L | L ! | L ! | – | P |
+| 20-undo | L ! | P | L ! | – ! | – | – ? | – | – | – ! | L ! | – ! | ? | P | P | P ! |
+| 21-next-payment | L ! | – | L ! | L ? | – | P ? | – ! | – | – | L ! | L | L ! | L ! | – | P |
 | 22-local-day | L ! | L | L | L ! | – | L | – | – | L ! | L ! | L | L | L ! | – | L ! |
-| 23-opening-hours | – | – | – | P ! | – | P | – | – | L | P ! | P ! | P | L ! | L ! | L ! |
-| 24-duration | L ! | L | L | L | – | P | – | – | – | L ! | L | L | L | – | – |
-| 25-newest-items | P | P | P | P ! | – | P ! | L | – | – ! | L ! | L | P ! | P | P | P |
-| 26-parcel-price | P ! | P | P ! | P ! | – | P | – | – | L ! | P ! | P ! | P ! | P ! | P | P |
+| 23-opening-hours | – | – | – | P ! | – | P | – | – | L ? | P ! | P ! | P | L ! | L ! | L ! |
+| 24-duration | L ! | L | L | L ? | – ? | P ? | – | – | – | L ! | L | L | L | – | – |
+| 25-newest-items | P | P | P | P ! | – | P ! | L | – | ? ! | L ! | L | P ! | P | P | P |
+| 26-parcel-price | P ! | P | P ! | P ! | – | P ? | – | – | L ! | P ! | P ! | P ! | P ! | P | P |
 | 27-seat-row | L | – | P | – | – | P | – | – | P ! | L | L | P | – | – | P |
 | 28-steady-heart | – | – | – | L ! | – | L | – | – | – | P ! | – | P | P | P | P |
 | 29-delivery-time | L ! | – | L | L ! | – | L | – | – | L ! | L ! | – | L ! | – | – | L ! |
-| 30-invoice-tax | L ! | – | L ! | L ! | – | P | – | – | – ! | L ! | L ! | L | L ! | – | – ! |
+| 30-invoice-tax | L ! | – | L ! | L ! | – ? | P | – | – | – ! | L ! | L ! | L | L ! | – | ? ! |
 | 31-shared-rank | P ! | P | L | L ! | – | P ! | – | – | – ! | L ! | L ! | L ! | – ! | – | P ! |
 | 32-find-member | L | – | P | L | – | L | – | – | – | L | L | L | L | – | L |
 | 33-comment-html | – | – | – | – | – | – | – | – | L ! | L ! | L | – | – ! | – | – ! |
 | 34-reset-code | – | – | – | L | – | L | – | – | L ! | L ! | – | L | – | – | – |
 | 35-delete-note | P ! | – | L | L ! | – | L ! | – | – | – ! | L ! | – ! | L | – | – | – |
-| 36-hide-secrets | – ! | – | L | P ! | – | P | – | – | – ! | L ! | – ! | L ! | – ! | – | – |
+| 36-hide-secrets | – ! | – | L | P ! | – | P ? | – | – | – ! | L ! | – ! | L ! | – ! | – | – |
 | 37-broken-config | L | – | L | L ! | – | L | – | – | L ! | – ! | – ! | P | – | – | – ! |
-| 38-missing-price | P | P | P ! | P ! | – | L | P | – | – ! | L ! | L | L ! | L | – | – |
+| 38-missing-price | P | P | P ! | P ! | – | L ? | P | – | – ! | L ! | L | L ! | L | – | – |
 | 39-quiet-mode | – | – | – | – | – | – | – | – | – ! | – | – | L | – | – | – |
 | 40-all-or-nothing | L ! | – | – ! | L ! | – | P | – | – | – ! | L ! | L | L ! | L ! | L | L |
-| 41-form-defaults | L ! | – | L | L ! | – | – | – | – | L | L ! | – ! | – | L ! | L ! | – |
+| 41-form-defaults | L ! | – | L | L ! | – | – | – | – | L ? | L ! | – ! | – | L ! | L ! | – ? |
 | 42-menu-buttons | – | – | – | P | – | P | L | – | – ! | L | L | L ! | L | – | L ! |
-| 43-expense-shares | P | P | P | L | – | P | – | – | P | P ! | P ! | L ! | P ! | – | P ! |
+| 43-expense-shares | P | P | P | L | – | P | – | – | P ? | P ! | P ! | L ! | P ! | – | P ! |
 | 44-room-guests | L | L | L | P | – | L | L | – | L ! | P ! | P | L | P | P | P |
 | 45-week-label | – | – | – | – | – | – | – | – | – | L | L | L | – | – | – |
-| 46-adult-check | L ! | – ! | L ! | L ! | – | – | – | – | L ! | L ! | L ! | L ! | L ! | – | – |
-| 47-free-room | – | – | P | P ! | – | P ! | – | – | L ! | L ! | L ! | L | L ! | – | P ! |
+| 46-adult-check | L ! | – ! | L ! | L ! | ? | ? | – | – | L ! | L ! | L ! | L ! | L ! | – | ? |
+| 47-free-room | – | – | P | P ! | – | P ! | – | – | L ! | L ! | L ! | L ? | L ! | – | P ! |
 | 48-sign-out | – | – | – | P ! | – | – | – | – | – | L ! | L ! | L | – ! | – | – |
 
 ## Runs
