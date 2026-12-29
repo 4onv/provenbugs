@@ -1,5 +1,6 @@
 """Read the changes of your own repository from git."""
 
+import os
 import subprocess
 from pathlib import Path, PurePosixPath
 
@@ -14,7 +15,22 @@ MAX_FILE = 1_000_000
 MAX_ALL = 40_000_000
 
 
-def changes(folder: Path, base: str) -> tuple[list[Change], list[str]]:
+def default_base(folder: Path) -> str:
+    """Return the branch to compare with if none is given."""
+    refs = ["refs/remotes/origin/HEAD", "refs/heads/main", "refs/heads/master"]
+    # For `origin/HEAD`, the last column is the branch that it points to.
+    fields = "--format=%(refname) %(refname:short) %(symref:short)"
+    lines = _git(folder, "for-each-ref", fields, *refs).splitlines()
+    found = {ref: name for ref, *_, name in map(str.split, lines)}
+    for ref in refs:
+        if ref in found:
+            return found[ref]
+    raise ValueError("no branch to compare with, use --base")
+
+
+def changes(
+    folder: Path, base: str, paths: list[Path] | None = None
+) -> tuple[list[Change], list[str]]:
     """Return every changed Python file since `base`, and those that were left out and why.
 
     This includes changes that are not committed yet and new files that git does not know.
@@ -23,6 +39,7 @@ def changes(folder: Path, base: str) -> tuple[list[Change], list[str]]:
     start = _git(folder, "merge-base", base, "HEAD").strip()
     names = _names(folder, "ls-files", "--cached", "--others", "--exclude-standard")
     files = _read(folder, names)
+    before_files = _files_at(folder, start, files)
     message = _git(folder, "log", "--reverse", "--format=%B", f"{start}..HEAD").strip()
     if len(message) > MAX_MESSAGE:
         message = message[: MAX_MESSAGE - 1] + "…"
@@ -32,7 +49,28 @@ def changes(folder: Path, base: str) -> tuple[list[Change], list[str]]:
     changed = _names(folder, "diff", "--name-only", "--no-renames", "--diff-filter=AM", start)
     changed += _names(folder, "ls-files", "--others", "--exclude-standard")
     found, left_out = [], []
-    for name in sorted(set(changed)):
+    selected = []
+    for path in paths or []:
+        absolute = Path(os.path.abspath(path))
+        # Git gives the real folder, and people can come through a link.
+        linked = absolute if absolute.is_dir() else absolute.parent
+        absolute = linked.resolve() / absolute.relative_to(linked)
+        try:
+            relative = absolute.relative_to(folder).as_posix()
+        except ValueError as error:
+            raise ValueError(f"{path}: outside the repository") from error
+        if not absolute.exists():
+            raise ValueError(f"{path}: does not exist")
+        matches = {
+            name
+            for name in changed
+            if name == relative
+            or (absolute.is_dir() and (relative == "." or name.startswith(relative + "/")))
+        }
+        if not any(name.endswith(".py") and not _is_test(name) for name in matches):
+            raise ValueError(f"{path}: no changed Python source files")
+        selected.extend(matches)
+    for name in sorted(set(selected if paths else changed)):
         if not name.endswith(".py") or _is_test(name):
             continue
         if name not in files:
@@ -40,17 +78,15 @@ def changes(folder: Path, base: str) -> tuple[list[Change], list[str]]:
             if path.is_file() and not path.is_symlink():
                 left_out.append(f"{name}: too large for the review file budget")
             continue
-        before = subprocess.run(
-            ["git", "-C", str(folder), "show", f"{start}:{name}"], capture_output=True
-        ).stdout
         change = Change(
             title=title or "Local changes",
             description=description.strip(),
             file=name,
-            before=_text(before),
+            before=_text(before_files.get(name, b"")),
             after=_text(files[name]),
             files=files,
             root=_root(name, files),
+            before_files=before_files,
         )
         if len(change.after) + len(change.diff) > MAX_LETTERS:
             left_out.append(f"{name}: too long for the model")
@@ -70,6 +106,23 @@ def _read(folder: Path, names: list[str]) -> dict[str, bytes]:
                 files[name] = path.read_bytes()
                 size += length
     return files
+
+
+def _files_at(folder: Path, start: str, files: dict[str, bytes]) -> dict[str, bytes]:
+    """Return the files as they were at `start`, from what they are now."""
+    old = dict(files)
+    added = _names(folder, "ls-files", "--others", "--exclude-standard")
+    added += _names(folder, "diff", "--name-only", "--no-renames", "--diff-filter=A", start)
+    for name in added:
+        old.pop(name, None)
+    options = ["--name-only", "--no-renames", "--diff-filter=DMT", "--ignore-submodules=all"]
+    for name in _names(folder, "diff", *options, start):
+        command = ["git", "-C", str(folder), "show", f"{start}:{name}"]
+        data = subprocess.run(command, capture_output=True, check=True).stdout
+        # A large data file stays out, as in `_read`. Python files are needed for the diff.
+        if name.endswith(".py") or len(data) <= MAX_FILE:
+            old[name] = data
+    return old
 
 
 def _root(name: str, files: dict[str, bytes]) -> str:

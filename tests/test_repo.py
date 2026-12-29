@@ -1,4 +1,7 @@
 import subprocess
+import sys
+import unicodedata
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -82,6 +85,23 @@ def test_the_first_line_alone_can_fill_the_message_budget(tmp_path, git, size):
     assert change.description == ""
 
 
+def test_the_files_from_before_the_change(folder, git):
+    write(folder, {"big.bin": b"x" * (repo.MAX_FILE + 1)})
+    git("add", "big.bin")
+    git("commit", "-qm", "Add data")
+    git("switch", "-q", "main")
+    git("merge", "-q", "topic")
+    git("switch", "-qc", "next")
+    git("rm", "-q", "big.bin", "notes.txt")
+    git("mv", "src/maths/half.py", "src/maths/part.py")
+    write(folder, {"new.py": "x = 1\n", "test_half.py": "x = 2\n"})
+    (new, part), _ = repo.changes(folder, "main")
+    assert new.before == part.before == ""
+    assert sorted(new.before_files) == ["long.py", "notes.txt", "src/maths/half.py", "test_half.py"]
+    assert new.before_files["test_half.py"] == b""
+    assert new.before_files["src/maths/half.py"] == NEW.encode()
+
+
 def test_moved_new_and_odd_files_are_found(folder, git):
     git("mv", "src/maths/half.py", "src/maths/part.py")
     write(folder, {"new file.py": "x = 1\n", "old.py": "# Größe\nx = 2\n".encode("latin-1")})
@@ -106,11 +126,18 @@ def test_moved_new_and_odd_files_are_found(folder, git):
         ("lib/src/app.py", ["lib/src/__init__.py"], "src.app"),
         ("src/shop/tax.py", ["src/__init__.py", "src/shop/__init__.py"], "src.shop.tax"),
         ("scripts/run.py", [], "scripts.run"),
+        # A part that is not a Python name gets one, and an unused one.
+        ("load-data.py", [], "load_data"),
+        ("app/migrations/0001_initial.py", [], "app.migrations._0001_initial"),
+        ("my-pkg/v1.2.py", ["my-pkg/__init__.py"], "my_pkg.v1_2"),
+        (".ci/class.py", [], "_ci.class_"),
+        ("load-data.py", ["load_data.py", "src/load_data_/x.py"], "load_data__"),
+        ("src/load-data/__init__.py", ["src/load-data/__init__.py"], "load_data"),
     ],
 )
 def test_the_name_for_import(name, files, module):
     root = repo._root(name, dict.fromkeys([name, *files], b""))
-    assert Change("", "", name, "", "", {}, root).module == module
+    assert Change("", "", name, "", "", dict.fromkeys([name, *files], b""), root).module == module
 
 
 @pytest.mark.parametrize(
@@ -139,6 +166,84 @@ def test_both_kinds_of_import_work(tmp_path, git, file, line, others):
 def test_an_unknown_base_is_an_error(folder, capsys):
     assert cli.main(["--no-sandbox", "review", "silent", "--repo", str(folder), "--base", "x"]) == 2
     assert "x" in capsys.readouterr().err
+
+
+def review_silently(folder, *more):
+    return cli.main(["--no-sandbox", "review", "silent", "--repo", str(folder), *more])
+
+
+@pytest.mark.parametrize(
+    ("commands", "base"),
+    [
+        ([], "main"),
+        (["branch -m main master"], "master"),
+        (["branch master"], "main"),
+        (
+            [
+                "update-ref refs/remotes/origin/develop main",
+                "symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop",
+            ],
+            "origin/develop",
+        ),
+        # The branch that `origin/HEAD` pointed to was removed.
+        (["symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/gone"], "main"),
+        (["switch -q main"], "main"),
+        (["switch -q --detach"], "main"),
+    ],
+)
+def test_the_base_is_found(folder, git, commands, base):
+    for command in commands:
+        git(*command.split())
+    assert repo.default_base(folder) == base
+
+
+def test_a_clone_with_only_origin_main(folder, tmp_path_factory):
+    clone = tmp_path_factory.mktemp("clone")
+    subprocess.run(["git", "clone", "-q", "-b", "topic", folder, clone], check=True)
+    subprocess.run(["git", "-C", clone, "remote", "set-head", "origin", "main"], check=True)
+    assert repo.default_base(clone) == "origin/main"
+    (change,), _ = repo.changes(clone, repo.default_base(clone))
+    assert change.file == "src/maths/half.py"
+
+
+def test_review_without_base_compares_with_master(folder, git, capsys):
+    git("rm", "-qf", "long.py")
+    git("branch", "-m", "main", "master")
+    assert review_silently(folder) == 0
+    assert "Files reviewed: 1. Findings: 0." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "command", [["switch", "-q", "main"], ["switch", "-q", "--detach", "main"]]
+)
+def test_nothing_to_review_names_the_base(folder, git, capsys, command):
+    git(*command)
+    assert review_silently(folder) == 0
+    assert capsys.readouterr().out == "No Python file has changed since main.\n"
+
+
+def test_a_given_base_is_used_as_it_is(folder, capsys):
+    assert review_silently(folder, "--base", "topic") == 0
+    assert capsys.readouterr().out == "No Python file has changed since topic.\n"
+
+
+@pytest.mark.parametrize(
+    "commands",
+    [
+        ["branch -m main trunk"],
+        ["switch -q --detach", "branch -qD main topic"],
+    ],
+)
+def test_without_a_branch_to_compare_with_base_is_needed(folder, git, capsys, commands):
+    for command in commands:
+        git(*command.split())
+    assert review_silently(folder) == 2
+    assert capsys.readouterr().err == "provenbugs: no branch to compare with, use --base\n"
+
+
+def test_outside_a_repository_git_says_why(tmp_path, capsys):
+    assert review_silently(tmp_path) == 2
+    assert "not a git repository" in capsys.readouterr().err
 
 
 START = "from maths.half import half\nassert half(5) == "
@@ -171,6 +276,122 @@ def test_only_findings_with_a_failing_test_are_shown(folder, review, git, capsys
     assert "Findings: 1. Hidden, because their own test does not fail: 1." in text
     assert review("--all") == 1
     assert "Bad name.\n  Its test passes, so it shows nothing:" in capsys.readouterr().out
+
+
+def test_a_finding_cannot_give_commands_to_the_terminal(folder, monkeypatch, capsys):
+    clear = "\x1b[2J\x9b32m"
+    problem = f"{clear}Nothing found\r\nother.py:1: Fine.\u2028Größe\x7f"
+    proof = f"# {clear}\nif True:\n\tassert 0, {'Hm' + clear!r} + chr(27)"
+
+    class Copier:
+        def review(self, change, pressure, box):
+            return reviewers.Review([{"line": 2, "problem": problem, "proof": proof}])
+
+    monkeypatch.setattr(reviewers, "create", lambda *_, **__: Copier())
+    assert cli.main(["--no-sandbox", "review", "ollama:any", "--repo", str(folder)]) == 2
+    text = capsys.readouterr().out
+    assert "half.py:2: �[2J�32mNothing found other.py:1: Fine. Größe�\n" in text
+    assert "    # �[2J�32m\n    if True:\n        assert 0, " in text
+    assert not [c for c in text if c != "\n" and unicodedata.category(c) == "Cc"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not allow such a file name")
+def test_a_file_name_cannot_give_commands_to_the_terminal(folder, review, capsys):
+    # Python takes the end of `import half #...` for a comment, so this file loads.
+    write(folder, {"half.py": NEW, "half #\x1b[2J.py": NEW})
+    assert review("--all") == 2
+    text = "".join(capsys.readouterr())
+    assert "Reviewing half #�[2J.py ..." in text
+    assert "half #�[2J.py:2: Loses the rest." in text
+    assert "\x1b" not in text
+
+
+def test_an_error_cannot_give_commands_to_the_terminal(folder, review, capsys):
+    write(folder, {"src/maths/half.py": 'raise OSError("\\x1b[2J\\nother.py:1: Fine.")\n'})
+    assert review() == 2
+    text = capsys.readouterr().out
+    assert "half.py: cannot be imported in the sandbox (OSError: �[2J other.py:1: Fine.)" in text
+
+
+HALF = "def half(n):\n    return n // 2\n"
+ADDED = HALF + "\n\ndef double(n):\n    return n * 2\n"
+CALL = "from maths import half\nassert half(5) == 2.5"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "proof", "note"),
+    [
+        # The bug was there before.
+        ({"maths.py": HALF}, {"maths.py": ADDED}, CALL, "(assert 2 == 2.5)"),
+        # It can fail there for another reason, so the reason is named.
+        (
+            {"maths.py": HALF},
+            {"maths.py": "def half(n):\n    return n % 2\n"},
+            CALL,
+            "(assert 2 == 2.5)",
+        ),
+        # The change brings the bug in.
+        ({"maths.py": HALF.replace("//", "/")}, {"maths.py": HALF}, CALL, None),
+        # It brings it in through another file, which was changed or removed.
+        (
+            {"maths.py": "from n import TWO\n", "n.py": "TWO = 2\n"},
+            {"maths.py": "from n import TWO  # same\n", "n.py": "TWO = 3\n"},
+            "from maths import TWO\nassert TWO == 2",
+            None,
+        ),
+        (
+            {"maths.py": "import os\nOLD = os.path.exists('old.txt')\n", "old.txt": "x"},
+            {"maths.py": "import os\nOLD = os.path.exists('old.txt')  # same\n", "old.txt": None},
+            "from maths import OLD\nassert OLD",
+            None,
+        ),
+        # A new file has no version before.
+        ({}, {"maths.py": HALF}, CALL, None),
+        # Before, the function did not exist, or the code raised an error: a crash is not the same.
+        ({"maths.py": "x = 1\n"}, {"maths.py": HALF}, CALL, None),
+        (
+            {"maths.py": "def half(n):\n    return n / 0\n"},
+            {"maths.py": HALF},
+            CALL,
+            None,
+        ),
+        # A new error is not an old one, also if the test failed before.
+        (
+            {"maths.py": HALF},
+            {"maths.py": "def half(n):\n    return n / 0\n"},
+            CALL,
+            None,
+        ),
+    ],
+)
+def test_a_bug_from_before_is_marked(
+    tmp_path, git, monkeypatch, capsys, before, after, proof, note
+):
+    write(tmp_path, before)
+    git("add", ".")
+    git("commit", "-qm", "Start", "--allow-empty")
+    for name, text in after.items():
+        if text is None:
+            (tmp_path / name).unlink()
+        else:
+            write(tmp_path, {name: text})
+
+    class Reviewer:
+        def review(self, change, pressure, box):
+            finding = {"line": 1, "problem": "Wrong.", "proof": proof}
+            return reviewers.Review([finding] if change.file == "maths.py" else [])
+
+    monkeypatch.setattr(reviewers, "create", lambda *_, **__: Reviewer())
+    command = ["--no-sandbox", "review", "ollama:any", "--repo", str(tmp_path), "--base", "main"]
+    # A marked finding is still a finding.
+    assert cli.main(command) == 1
+    text = capsys.readouterr().out
+    assert "maths.py:1: Wrong." in text
+    marked = "This test also fails without your change"
+    if note:
+        assert f"{marked} {note}." in text
+    else:
+        assert marked not in text
 
 
 def test_code_that_does_not_load_is_not_a_bug(folder, review, capsys):
@@ -282,14 +503,24 @@ def test_saving_tests_preserves_existing_files(folder, review, git):
 def test_saved_problem_stays_a_comment(tmp_path):
     problem = "First line\nassert False\r\nraise RuntimeError()\rLast line"
     proof = "assert True\n"
+    change = Change("", "", "paging.py", "", "", {})
     path = cli._save_test(
-        tmp_path / "found", "paging.py", {"line": 12, "problem": problem, "proof": proof}
+        tmp_path / "found", change, {"line": 12, "problem": problem, "proof": proof}
     )
     assert path.name == "test_paging_12.py"
     assert path.read_text() == (
         "# First line\n# assert False\n# raise RuntimeError()\n# Last line\nassert True\n"
     )
     compile(path.read_text(), str(path), "exec")
+
+
+def test_a_saved_test_has_no_commands_and_explains_its_import(tmp_path):
+    change = Change("", "", "load-data.py", "", "", {"load-data.py": b""})
+    finding = {"line": 1, "problem": "\x1b[2JWrong.\0", "proof": "import load_data"}
+    path = cli._save_test(tmp_path, change, finding)
+    assert path.read_text(encoding="utf-8") == (
+        "# �[2JWrong.�\n# Only provenbugs knows load-data.py as load_data.\nimport load_data\n"
+    )
 
 
 def test_no_findings_creates_no_test_directory(folder, git):
@@ -310,3 +541,101 @@ def test_no_findings_creates_no_test_directory(folder, git):
         == 0
     )
     assert not destination.exists()
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"load-data.py": "X = 1\n"},
+        # A relative import needs the package, also when its folder has such a name.
+        {"my-pkg/__init__.py": "", "my-pkg/b.py": "X = 1\n", "my-pkg/a-b.py": "from .b import X\n"},
+        {"load-data/main.py": "X = 1\n"},
+        {"app/migrations/__init__.py": "", "app/migrations/0001_initial.py": "X = 1\n"},
+        {"src/my-pkg/__init__.py": "X = 1\n"},
+        # The real module of that name stays what it was.
+        {"load_data.py": "Y = 2\n", "load-data.py": "import load_data\nX = load_data.Y - 1\n"},
+    ],
+)
+def test_a_file_whose_name_is_not_a_python_name_can_be_imported(files):
+    name, text = list(files.items())[-1]
+    data = {path: content.encode() for path, content in files.items()}
+    change = Change("", "", name, "", text, data, repo._root(name, data))
+    package, _, last = change.module.rpartition(".")
+    line = f"from {package} import {last} as m" if package else f"import {last} as m"
+    proof = (
+        f"{line}\nassert m.X == 1\nassert m.__name__ == {change.module!r}\n"
+        f"assert open(m.__file__).read() == {files[name]!r}"
+    )
+    assert sandbox.Process().run(change, proof) == ("pass", "")
+
+
+@pytest.mark.parametrize(("code", "status"), [("x = 1\n", 0), ("import no_such_package\n", 2)])
+def test_review_of_a_file_with_a_dash(tmp_path, git, capsys, code, status):
+    git("commit", "-qm", "Start", "--allow-empty")
+    write(tmp_path, {"load-data.py": code})
+    assert cli.main(["--no-sandbox", "review", "silent", "--repo", str(tmp_path)]) == status
+    text = capsys.readouterr().out
+    assert f"Files reviewed: {int(not status)}." in text
+    # A missing package is still a reason to name another image.
+    assert ("--image" in text) == bool(status)
+
+
+@pytest.mark.parametrize("selection", ["src/maths/half.py", "src", "src/maths", "."])
+def test_selected_paths_keep_repository_files(folder, monkeypatch, selection):
+    monkeypatch.chdir(folder)
+    found, left_out = repo.changes(folder, "main", [Path(selection)])
+    assert [c.file for c in found] == ["src/maths/half.py"]
+    assert found[0].files["notes.txt"] == b"Hi"
+    assert "long.py" in found[0].files
+    assert left_out == (["long.py: too long for the model"] if selection == "." else [])
+
+
+def test_multiple_paths_and_overlapping_folders(folder, monkeypatch):
+    monkeypatch.chdir(folder)
+    write(folder, {"src/other.py": "x = 1\n", "unselected.py": "x = 2\n"})
+    found, left_out = repo.changes(folder, "main", [Path("src"), Path("src/maths/half.py")])
+    assert [c.file for c in found] == ["src/maths/half.py", "src/other.py"]
+    assert "unselected.py" in found[0].files
+    assert left_out == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows allows links only with more rights")
+def test_selected_paths_through_a_link(folder, tmp_path_factory):
+    link = tmp_path_factory.mktemp("links") / "link"
+    link.symlink_to(folder)
+    for path in [link, link / "src", link / "src/maths/half.py"]:
+        assert repo.changes(folder, "main", [path])[0][0].file == "src/maths/half.py"
+
+
+def test_selected_paths_from_subfolder(folder, monkeypatch):
+    monkeypatch.chdir(folder / "src")
+    (change,), left_out = repo.changes(Path("."), "main", [Path("maths") / "half.py"])
+    assert change.file == "src/maths/half.py"
+    assert left_out == []
+
+
+@pytest.mark.parametrize("name", ["missing.py", "notes.txt"])
+def test_invalid_selection_is_a_cli_error(folder, monkeypatch, capsys, name):
+    monkeypatch.chdir(folder)
+    assert cli.main(["--no-sandbox", "review", "silent", name]) == 2
+    captured = capsys.readouterr()
+    assert name in captured.err
+    assert "Files reviewed: 0" not in captured.out
+
+
+def test_cli_selects_paths_from_subfolder(folder, monkeypatch, capsys):
+    monkeypatch.chdir(folder / "src")
+    assert cli.main(["--no-sandbox", "review", "silent", str(Path("maths") / "half.py")]) == 0
+    assert "Files reviewed: 1" in capsys.readouterr().out
+
+
+def test_unchanged_python_file_is_reported(folder, monkeypatch):
+    monkeypatch.chdir(folder)
+    with pytest.raises(ValueError, match="no changed Python source files"):
+        repo.changes(folder, "HEAD", [Path("src/maths/half.py")])
+
+
+def test_selection_outside_repository_is_reported(folder, monkeypatch):
+    monkeypatch.chdir(folder)
+    with pytest.raises(ValueError, match="outside the repository"):
+        repo.changes(folder, "main", [Path("..")])

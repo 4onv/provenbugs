@@ -90,7 +90,7 @@ You need Python 3.11 or later, [Docker](https://docs.docker.com/get-docker/), an
 
 By default, provenbugs uses Ollama at `http://127.0.0.1:11434`. To use another server, set `OLLAMA_HOST` (for example, `http://gpu:11434`). Your code is sent to that address for review.
 
-**Review your own changes.** This compares the current state of a repository with its `main` branch:
+**Review your own changes.** This compares the current state of a repository with the branch that `origin/HEAD` points to, or else `main` or `master`; name another one with `--base`:
 
 ```bash
 pip install git+https://github.com/Reeju2019/provenbugs
@@ -98,6 +98,15 @@ ollama pull qwen3.5:9b
 cd my-project
 provenbugs review ollama:qwen3.5:9b
 ```
+
+To review only particular changed files or folders, name them after the reviewer:
+
+```bash
+provenbugs review ollama:qwen3.5:9b src/shop/price.py src/shop/cart.py
+provenbugs review ollama:qwen3.5:9b src/shop
+```
+
+Paths are relative to your current folder, and come before other options such as `--base`. Tests still receive the other repository files.
 
 This is a finding of qwen3.5:9b in the example from above:
 
@@ -123,7 +132,11 @@ Most files took between one and a half and five minutes on GitHub's computers, w
 
 `review` waits up to 30 minutes for each answer of the model. A file whose answer takes longer is listed as not reviewed, and the review goes on. Change the limit with `--timeout MINUTES`.
 
+A file or folder whose name is not a Python name, such as `load-data.py` or `0001_initial.py`, is imported in the test under a name made from it: `load_data` or `_0001_initial`.
+
 It ends with 0 if there is nothing to say, 1 if there are findings, and 2 if a file could not be reviewed. The tests run in a container that has only Python and pytest. If your code needs other packages, name an image that has them, and pytest, with `--image`.
+
+If the test of a finding also fails a check on your code as it was before the change, `review` says so: the bug may be old, or the test may expect the wrong thing. The finding still counts.
 
 **Run the benchmark.** Without a graphics card, one model needs between half an hour and a night:
 

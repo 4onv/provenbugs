@@ -3,9 +3,11 @@
 import argparse
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from threading import TIMEOUT_MAX
+from unicodedata import category
 from urllib.error import HTTPError
 
 from . import repo, reviewers
@@ -13,7 +15,7 @@ from .report import report
 from .runs import current, read, run
 from .sandbox import IMAGE, Docker, Process, SandboxError
 from .site import site
-from .tasks import Task, load
+from .tasks import Change, Task, load
 
 SAID = {
     "assert": "fails",
@@ -43,14 +45,29 @@ def check(tasks: list[Task], box) -> int:
     return 1 if wrong else 0
 
 
+def one_line(text: str) -> str:
+    """Return the text in one line, without the characters that a terminal takes as commands."""
+    text = " ".join(text.splitlines())
+    return "".join("\N{REPLACEMENT CHARACTER}" if category(c) == "Cc" else c for c in text)
+
+
 def review(
-    folder: Path, base: str, reviewer, box, show_all: bool, save_tests: Path | None = None
+    folder: Path,
+    base: str,
+    reviewer,
+    box,
+    show_all: bool,
+    save_tests: Path | None = None,
+    paths: list[Path] | None = None,
 ) -> int:
     """Review the changes in a repository.
 
     Return 0 if there is nothing to say, 1 if there are findings, and 2 if a file was not reviewed.
     """
-    changes, left_out = repo.changes(folder, base)
+    changes, left_out = repo.changes(folder, base, paths)
+    if not changes and not left_out:
+        print(f"No Python file has changed since {base}.")
+        return 0
     shown = hidden = reviewed = 0
     saved = []
     for change in changes:
@@ -59,7 +76,8 @@ def review(
         if loads.outcome != "pass":
             left_out.append(f"{change.file}: cannot be imported in the sandbox ({loads.detail})")
             continue
-        print(f"Reviewing {change.file} ...", file=sys.stderr, flush=True)
+        file = one_line(change.file)
+        print(f"Reviewing {file} ...", file=sys.stderr, flush=True)
         try:
             answer = reviewer.review(change, False, box)
         except HTTPError as error:
@@ -83,30 +101,36 @@ def review(
                 hidden += 1
                 continue
             if save_tests is not None:
-                saved.append(_save_test(save_tests, change.file, finding))
+                saved.append(_save_test(save_tests, change, finding))
             shown += 1
-            print(f"{change.file}:{finding['line']}: {finding['problem']}")
-            reason = result.detail.partition("\n")[0]
+            # The model wrote this, and can copy commands for the terminal from the code it reviews.
+            print(f"{file}:{finding['line']}: {one_line(finding['problem'])}")
+            if result.outcome == "assert":
+                _say_if_old(change, finding["proof"], box)
+            reason = one_line(result.detail.partition("\n")[0])
             print(f"  Its test {SAID[result.outcome]}{f' ({reason})' if reason else ''}:")
-            print("".join(f"    {line}\n" for line in finding["proof"].splitlines()))
+            proof = finding["proof"].expandtabs(4).splitlines()
+            print("".join(f"    {one_line(line)}\n" for line in proof))
     if shown:
         print("A failing test can also expect the wrong thing. Read it before you change the code.")
     print(f"Files reviewed: {reviewed}. Findings: {shown}.", end="")
     print(f" Hidden, because their own test does not fail: {hidden}." if hidden else "")
     for reason in left_out:
-        print(f"Not reviewed: {reason}")
+        print(f"Not reviewed: {one_line(reason)}")
     if any("imported" in reason for reason in left_out):
         print("Use --image with a Docker image that has pytest and the packages of your project.")
     for path in saved:
-        print(f"Saved test: {path}")
+        print(f"Saved test: {one_line(str(path))}")
     return 2 if left_out else 1 if shown else 0
 
 
-def _save_test(folder: Path, source: str, finding: dict) -> Path:
+def _save_test(folder: Path, change: Change, finding: dict) -> Path:
     """Create a proof file without replacing an existing test, even during another review."""
     folder.mkdir(parents=True, exist_ok=True)
-    stem = f"test_{Path(source).stem}_{finding['line']}"
-    comments = "".join(f"# {line}\n" for line in finding["problem"].splitlines())
+    stem = f"test_{Path(change.file).stem}_{finding['line']}"
+    lines = finding["problem"].splitlines()
+    lines += [f"Only provenbugs knows {path} as {name}." for name, path in change.aliases.items()]
+    comments = "".join(f"# {one_line(line)}\n" for line in lines)
     proof = finding["proof"]
     number = 1
     while True:
@@ -119,6 +143,18 @@ def _save_test(folder: Path, source: str, finding: dict) -> Path:
             number += 1
             continue
         return path
+
+
+def _say_if_old(change: Change, proof: str, box) -> None:
+    """Say so if a failed check of the test also fails on the code from before the change."""
+    # A new file has no version before.
+    if not change.before:
+        return
+    old = box.run(replace(change, files=change.before_files), proof)
+    if old.outcome == "assert":
+        # The values show whether it fails there for the same reason.
+        reason = one_line(old.detail.partition("\n")[0])
+        print(f"  This test also fails without your change ({reason}).")
 
 
 def _select_tasks(tasks: list[Task], names: list[str]) -> list[Task]:
@@ -147,8 +183,17 @@ def main(arguments: list[str] | None = None) -> int:
         if options.command == "review":
             reviewer = reviewers.create(options.reviewer, options.style, minutes=options.timeout)
             box = Process() if options.no_sandbox else Docker(options.image)
+            base = options.base
+            if base is None:
+                base = repo.default_base(options.repo)
             return review(
-                options.repo, options.base, reviewer, box, options.all, options.save_tests
+                options.repo,
+                base,
+                reviewer,
+                box,
+                options.all,
+                options.save_tests,
+                options.paths,
             )
         if options.only is not None and options.only < 1:
             raise ValueError(f"--only must be positive, got {options.only}")
@@ -243,10 +288,19 @@ def _parser() -> argparse.ArgumentParser:
     own = commands.add_parser("review", help="review the changes in your own repository")
     own.add_argument("reviewer", help="ollama:<model>")
     own.add_argument(
+        "paths",
+        nargs="*",
+        type=Path,
+        help="only these files or folders; name them before any other option",
+    )
+    own.add_argument(
         "--save-tests", type=Path, metavar="DIR", help="save each shown finding as a test"
     )
     own.add_argument("--repo", type=Path, default=Path("."), help="folder of the repository")
-    own.add_argument("--base", default="main", help="branch or commit to compare with")
+    own.add_argument(
+        "--base",
+        help="branch or commit to compare with (default: origin's main branch, main or master)",
+    )
     # The way that proved most bugs in the benchmark, see results/REPORT.md.
     own.add_argument("--style", choices=reviewers.STYLES, default="steps", help="how to ask")
     own.add_argument("--image", default=IMAGE, help="Docker image with your packages and pytest")
