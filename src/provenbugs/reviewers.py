@@ -4,12 +4,14 @@ import ast
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from importlib.util import find_spec
 from pathlib import Path
 
 from .tasks import Change
@@ -365,11 +367,21 @@ class Ruff:
     rules = "E,F,B,S,PL,RUF,DTZ,SIM"
 
     def review(self, change: Change, pressure: bool, box) -> Review:
+        if find_spec("ruff") is None:
+            raise ValueError('ruff is not installed. Install it with pip install -e ".[dev]"')
         start = time.monotonic()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, Path(change.file).name)
             path.write_text(change.after, encoding="utf-8")
-            command = ["ruff", "check", "--isolated", "--no-cache", "--exit-zero"]
+            command = [
+                sys.executable,
+                "-m",
+                "ruff",
+                "check",
+                "--isolated",
+                "--no-cache",
+                "--exit-zero",
+            ]
             command += ["--output-format=json", f"--select={self.rules}", str(path)]
             done = subprocess.run(command, capture_output=True, text=True, check=True)
         added = change.added_lines
