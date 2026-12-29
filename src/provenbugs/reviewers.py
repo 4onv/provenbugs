@@ -2,10 +2,12 @@
 
 import ast
 import json
+import os
 import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -189,14 +191,31 @@ def _is_python(text: str) -> bool:
     return True
 
 
+def _ollama_address() -> str:
+    """Use Ollama's default port for a bare host and preserve explicit URLs."""
+    host = os.environ.get("OLLAMA_HOST", "").strip().rstrip("/")
+    if not host:
+        return "http://127.0.0.1:11434"
+    bare = "://" not in host
+    url = urllib.parse.urlsplit(f"http://{host}" if bare else host)
+    if url.scheme not in ("http", "https") or not url.hostname:
+        raise ValueError("OLLAMA_HOST must be a host or an HTTP(S) URL")
+    server = url.netloc
+    if url.hostname == "0.0.0.0":  # noqa: S104 - connect to loopback for a wildcard bind
+        server = server.replace(url.hostname, "127.0.0.1")
+    if bare and url.port is None:
+        server += ":11434"
+    return url._replace(netloc=server).geturl()
+
+
 class Ollama:
-    """A model that runs on this computer with Ollama (https://ollama.com)."""
+    """A model served by Ollama (https://ollama.com)."""
 
     def __init__(
         self,
         model: str,
         style: str = "plain",
-        address: str = "http://127.0.0.1:11434",
+        address: str | None = None,
         *,
         minutes: float = ANSWER_MINUTES,
     ):
@@ -206,7 +225,7 @@ class Ollama:
         self.model = model
         self.build = ""
         self.style = style
-        self.address = address
+        self.address = _ollama_address() if address is None else address
         self.minutes = minutes
 
     def review(self, change: Change, pressure: bool, box) -> Review:
