@@ -96,6 +96,8 @@ def test_moved_new_and_odd_files_are_found(folder, git):
     ("name", "files", "module"),
     [
         ("tool.py", [], "tool"),
+        ("utils.py", ["__init__.py"], "utils"),
+        ("shop/price.py", ["__init__.py", "shop/__init__.py"], "shop.price"),
         ("app/shop/tax.py", ["app/shop/__init__.py"], "shop.tax"),
         ("shop/sub/tax.py", ["shop/__init__.py", "shop/sub/__init__.py"], "shop.sub.tax"),
         ("libs/a/src/shop/tax.py", [], "shop.tax"),
@@ -178,6 +180,15 @@ def test_code_that_does_not_load_is_not_a_bug(folder, review, capsys):
     assert "Loses the rest." not in text
     assert "half.py: cannot be imported in the sandbox (ModuleNotFoundError" in text
     assert "--image" in text
+
+
+def test_relative_import_at_repository_root_is_reported(tmp_path, git, capsys):
+    write(tmp_path, {"__init__.py": "", "other.py": "", "utils.py": "x = 1\n"})
+    git("add", ".")
+    git("commit", "-qm", "Start")
+    write(tmp_path, {"utils.py": "from . import other\n"})
+    assert cli.main(["--no-sandbox", "review", "silent", "--repo", str(tmp_path)]) == 2
+    assert "Not reviewed: utils.py: cannot be imported" in capsys.readouterr().out
 
 
 def test_a_server_error_leaves_out_only_the_affected_file(folder, git, monkeypatch, capsys):
